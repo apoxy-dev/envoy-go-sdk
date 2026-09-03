@@ -1,12 +1,9 @@
-# Build artifacts
+# c-shared build artifacts
 *.so
 *.dylib
-*.h.out
-example/*.so
-example/*.dylib
-example/libexample.h
+example/libexample*.h
 
-# Go test/coverage output
+# Go test / coverage output
 *.test
 *.out
 coverage.txt

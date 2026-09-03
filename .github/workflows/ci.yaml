@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned to the 1.23 line because that is what the plugin Dockerfiles
+      # build with (golang:1.23.4). A plugin and the SDK have to agree on the
+      # Go runtime that ends up inside the .so.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.23.x"
+          cache-dependency-path: |
+            go.sum
+            example/go.sum
+
+      - name: test
+        run: make test
+
+      # Linux is the only platform Envoy actually dlopen()s these on, so the
+      # symbol assertions here are the load-bearing ones.
+      - name: example
+        run: make build-example check-example
+
+      - name: tidy is clean
+        run: |
+          go mod tidy
+          cd example && go mod tidy
+          cd .. && git diff --exit-code -- go.mod go.sum example/go.mod example/go.sum
