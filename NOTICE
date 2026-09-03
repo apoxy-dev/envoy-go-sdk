@@ -1,0 +1,10 @@
+Apoxy Envoy Go SDK
+Copyright Apoxy, Inc.
+
+Licensed under Apache License 2.0.  See LICENSE for terms.
+
+This product is derived from Envoy (https://github.com/envoyproxy/envoy),
+Copyright The Envoy Project Authors, licensed under Apache License 2.0.
+The api/, api_impl/, utils/ and http/ packages are derived from
+contrib/golang at tag v1.36.1 (see UPSTREAM), with local modifications
+tracked in patches/.
