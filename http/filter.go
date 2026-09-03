@@ -429,6 +429,14 @@ func (c *httpConfig) DefineGaugeMetric(name string) api.GaugeMetric {
 	}
 }
 
+func (c *httpConfig) DefineHistogramMetric(name string) api.HistogramMetric {
+	id := cAPI.HttpDefineMetric(unsafe.Pointer(c.config), api.Histogram, name)
+	return &histogramMetric{
+		config:   c,
+		metricId: id,
+	}
+}
+
 func (c *httpConfig) Finalize() {
 	cAPI.HttpConfigFinalize(unsafe.Pointer(c.config))
 }
@@ -464,5 +472,17 @@ func (m *gaugeMetric) Get() uint64 {
 }
 
 func (m *gaugeMetric) Record(value uint64) {
+	cAPI.HttpRecordMetric(unsafe.Pointer(m.config), m.metricId, value)
+}
+
+type histogramMetric struct {
+	config   *httpConfig
+	metricId uint32
+}
+
+// Record observes a value. Increment/Get are deliberately absent: on the C++
+// side incrementMetric and getMetric only handle Counter and Gauge, so they
+// would be silent no-ops for a histogram.
+func (m *histogramMetric) Record(value uint64) {
 	cAPI.HttpRecordMetric(unsafe.Pointer(m.config), m.metricId, value)
 }

@@ -1,0 +1,61 @@
+diff --git a/api/filter.go b/api/filter.go
+index 24c0708..edd3a99 100644
+--- a/api/filter.go
++++ b/api/filter.go
+@@ -355,7 +355,7 @@ type ConfigCallbacks interface {
+ 	// for same MetricType, the same name will share a metric.
+ 	DefineCounterMetric(name string) CounterMetric
+ 	DefineGaugeMetric(name string) GaugeMetric
+-	// TODO Histogram
++	DefineHistogramMetric(name string) HistogramMetric
+ }
+ 
+ type ConfigCallbackHandler interface {
+@@ -374,8 +374,11 @@ type GaugeMetric interface {
+ 	Record(value uint64)
+ }
+ 
+-// TODO
++// HistogramMetric records observations into an Envoy histogram. Unlike a
++// counter or a gauge a histogram has no readable current value, so Record is
++// the only operation.
+ type HistogramMetric interface {
++	Record(value uint64)
+ }
+ 
+ type HttpTcpBridgeCallbackHandler interface {
+diff --git a/http/filter.go b/http/filter.go
+index af65c1c..0b1909f 100644
+--- a/http/filter.go
++++ b/http/filter.go
+@@ -429,6 +429,14 @@ func (c *httpConfig) DefineGaugeMetric(name string) api.GaugeMetric {
+ 	}
+ }
+ 
++func (c *httpConfig) DefineHistogramMetric(name string) api.HistogramMetric {
++	id := cAPI.HttpDefineMetric(unsafe.Pointer(c.config), api.Histogram, name)
++	return &histogramMetric{
++		config:   c,
++		metricId: id,
++	}
++}
++
+ func (c *httpConfig) Finalize() {
+ 	cAPI.HttpConfigFinalize(unsafe.Pointer(c.config))
+ }
+@@ -466,3 +474,15 @@ func (m *gaugeMetric) Get() uint64 {
+ func (m *gaugeMetric) Record(value uint64) {
+ 	cAPI.HttpRecordMetric(unsafe.Pointer(m.config), m.metricId, value)
+ }
++
++type histogramMetric struct {
++	config   *httpConfig
++	metricId uint32
++}
++
++// Record observes a value. Increment/Get are deliberately absent: on the C++
++// side incrementMetric and getMetric only handle Counter and Gauge, so they
++// would be silent no-ops for a histogram.
++func (m *histogramMetric) Record(value uint64) {
++	cAPI.HttpRecordMetric(unsafe.Pointer(m.config), m.metricId, value)
++}

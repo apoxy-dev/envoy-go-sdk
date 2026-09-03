@@ -355,7 +355,7 @@ type ConfigCallbacks interface {
 	// for same MetricType, the same name will share a metric.
 	DefineCounterMetric(name string) CounterMetric
 	DefineGaugeMetric(name string) GaugeMetric
-	// TODO Histogram
+	DefineHistogramMetric(name string) HistogramMetric
 }
 
 type ConfigCallbackHandler interface {
@@ -374,8 +374,11 @@ type GaugeMetric interface {
 	Record(value uint64)
 }
 
-// TODO
+// HistogramMetric records observations into an Envoy histogram. Unlike a
+// counter or a gauge a histogram has no readable current value, so Record is
+// the only operation.
 type HistogramMetric interface {
+	Record(value uint64)
 }
 
 type HttpTcpBridgeCallbackHandler interface {
