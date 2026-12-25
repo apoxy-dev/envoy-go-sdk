@@ -1,0 +1,49 @@
+diff --git a/http/shim.go b/http/shim.go
+index 2b81ff4..e5492e6 100644
+--- a/http/shim.go
++++ b/http/shim.go
+@@ -157,6 +157,9 @@ func getRequest(r *C.httpRequest) *httpRequest {
+ func getState(s *C.processState) *processState {
+ 	r := s.req
+ 	req := getRequest(r)
++	if req == nil {
++		return nil
++	}
+ 	if s.is_encoding == 0 {
+ 		return &req.decodingState.processState
+ 	}
+@@ -166,6 +169,12 @@ func getState(s *C.processState) *processState {
+ 
+ //export envoyGoFilterOnHttpHeader
+ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBytes uint64) uint64 {
++	if s.state == ProcessingTrailer && getRequest(s.req) == nil {
++		// Headers always come before trailers, so the stream is destroyed. A new httpRequest
++		// would stay in Requests, and a later stream at the same address would use its filter.
++		return uint64(api.LocalReply)
++	}
++
+ 	// early SendLocalReply or OnLogDownstreamStart may run before the header handling
+ 	state := getOrCreateState(s)
+ 
+@@ -237,6 +246,11 @@ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBy
+ //export envoyGoFilterOnHttpData
+ func envoyGoFilterOnHttpData(s *C.processState, endStream, buffer, length uint64) uint64 {
+ 	state := getState(s)
++	if state == nil {
++		// The stream is destroyed. Envoy before 1.38 does not check this after the call.
++		// LocalReply makes it stop; Continue would make it process the stream further.
++		return uint64(api.LocalReply)
++	}
+ 
+ 	req := state.request
+ 	if req.pInfo.paniced {
+@@ -381,6 +395,9 @@ func envoyGoFilterOnHttpDestroy(r *C.httpRequest, reason uint64) {
+ //export envoyGoRequestSemaDec
+ func envoyGoRequestSemaDec(r *C.httpRequest) {
+ 	req := getRequest(r)
++	if req == nil {
++		return
++	}
+ 	defer req.recoverPanic()
+ 	req.resumeWaitCallback()
+ }

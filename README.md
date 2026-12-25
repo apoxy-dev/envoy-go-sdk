@@ -113,6 +113,24 @@ in `ConfigCallbacks`) even though `FilterConfig::defineMetric` and
 
 See [`example/`](example/) for a filter that compiles.
 
+## Destroyed streams
+
+Envoy before 1.38 can call a plugin for a stream that it already destroyed, for
+example when a POST body is buffered and the next filter answers at once. The
+plugin then dereferenced a nil request and stopped the Envoy process
+([envoyproxy/envoy#44320](https://github.com/envoyproxy/envoy/issues/44320)).
+
+[`patches/0002-destroyed-stream.patch`](patches/0002-destroyed-stream.patch)
+adds the nil checks from
+[envoyproxy/envoy#44429](https://github.com/envoyproxy/envoy/pull/44429) with
+two differences, because that change also relies on C++ checks that only Envoy
+1.38 and later have:
+
+- The data callback returns `LocalReply`, not `Continue`, so Envoy stops.
+- The trailer callback does not create a second request for the stream. That
+  request would stay in the request map, and a later stream whose C request has
+  the same address would use its filter.
+
 ## Syncing a new Envoy tag
 
 ```sh
