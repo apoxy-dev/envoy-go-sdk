@@ -22,6 +22,7 @@ module="github.com/apoxy-dev/envoy-go-sdk"
 # means these have to be restored afterwards.
 sdk_owned=(
   http/envoy_stub.go
+  http/filter_panic_test.go
   http/lifetime_test.go
   http/metric_test.go
   http/panic_info_test.go

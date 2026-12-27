@@ -36,6 +36,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"sync"
 
 	"github.com/apoxy-dev/envoy-go-sdk/api"
@@ -142,12 +143,23 @@ func createRequest(r *C.httpRequest) *httpRequest {
 		panic(fmt.Sprintf("createRequest failed, err: %s", err.Error()))
 	}
 
-	configId := uint64(r.configId)
-	filterFactory, config := getHttpFilterFactoryAndConfig(req.pluginName(), configId)
-	f := filterFactory(config, req)
-	req.httpFilter = f
+	req.createFilter(uint64(r.configId))
 
 	return req
+}
+
+// createFilter calls the factory of the plugin. A panic here must not stop the Envoy process: the
+// next header or data callback answers it with a 500 reply.
+func (r *httpRequest) createFilter(configId uint64) {
+	defer func() {
+		if e := recover(); e != nil {
+			api.LogErrorf("http: panic creating filter: %v\n%s", e, debug.Stack())
+			r.httpFilter = &api.PassThroughStreamFilter{}
+			r.pInfo.Store(&panicInfo{details: fmt.Sprint(e)})
+		}
+	}()
+	filterFactory, config := getHttpFilterFactoryAndConfig(r.pluginName(), configId)
+	r.httpFilter = filterFactory(config, r)
 }
 
 func getRequest(r *C.httpRequest) *httpRequest {
@@ -387,19 +399,22 @@ func envoyGoFilterOnHttpDestroy(r *C.httpRequest, reason uint64) {
 	// do nothing even when req.panic is true, since filter is already destroying.
 	defer req.recoverPanic()
 
+	// Do this also when OnDestroy panics, otherwise the request stays in memory forever.
+	defer func() {
+		// Break circular references between httpRequest and StreamFilter,
+		// since Finalizers don't work with circular references,
+		// otherwise, it will leads to memory leaking.
+		req.httpFilter = nil
+
+		Requests.DeleteReq(r)
+	}()
+
 	req.resumeWaitCallback()
 
 	v := api.DestroyReason(reason)
 
 	f := req.httpFilter
 	f.OnDestroy(v)
-
-	// Break circular references between httpRequest and StreamFilter,
-	// since Finalizers don't work with circular references,
-	// otherwise, it will leads to memory leaking.
-	req.httpFilter = nil
-
-	Requests.DeleteReq(r)
 }
 
 //export envoyGoRequestSemaDec
