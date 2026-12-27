@@ -41,8 +41,8 @@ func (f *countingFilter) OnDestroy(api.DestroyReason) { f.destroyed++ }
 // newOf allocates the type of a cgo pointer, because a test file cannot import "C".
 func newOf[T any](*T) *T { return new(T) }
 
-// TestCallbacksOnDestroyedStream makes the calls that Envoy before 1.38 makes
-// after it destroys a stream from inside a continue callback.
+// TestCallbacksOnDestroyedStream makes the calls that Envoy can make after it
+// destroys a stream from inside a continue callback.
 func TestCallbacksOnDestroyedStream(t *testing.T) {
 	const (
 		liveStream      = false
@@ -126,6 +126,11 @@ func TestCallbacksOnDestroyedStream(t *testing.T) {
 					t.Error("destroyed stream has a request again")
 				}
 				envoyGoRequestSemaDec(req)
+				envoyGoFilterOnHttpStreamComplete(req)
+				envoyGoFilterOnHttpDestroy(req, uint64(api.Normal))
+				if filters[0].destroyed != 1 {
+					t.Errorf("filter destroyed %d times, want 1", filters[0].destroyed)
+				}
 			}
 		})
 	}

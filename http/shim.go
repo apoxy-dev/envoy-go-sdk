@@ -247,8 +247,8 @@ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBy
 func envoyGoFilterOnHttpData(s *C.processState, endStream, buffer, length uint64) uint64 {
 	state := getState(s)
 	if state == nil {
-		// The stream is destroyed. Envoy before 1.38 does not check this after the call.
-		// LocalReply makes it stop; Continue would make it process the stream further.
+		// The stream is destroyed. Not all Envoy code checks this before or after the call.
+		// LocalReply makes Envoy stop; Continue would make it process the stream further.
 		return uint64(api.LocalReply)
 	}
 

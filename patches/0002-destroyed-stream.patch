@@ -1,5 +1,5 @@
 diff --git a/http/shim.go b/http/shim.go
-index a69dd04..361ac55 100644
+index a69dd04..f43bd42 100644
 --- a/http/shim.go
 +++ b/http/shim.go
 @@ -169,6 +169,12 @@ func getState(s *C.processState) *processState {
@@ -21,8 +21,8 @@ index a69dd04..361ac55 100644
  	if state == nil {
 -		// safe to do as the C++ side hasDestroyed() check prevents acting on the returned value
 -		return uint64(api.Continue)
-+		// The stream is destroyed. Envoy before 1.38 does not check this after the call.
-+		// LocalReply makes it stop; Continue would make it process the stream further.
++		// The stream is destroyed. Not all Envoy code checks this before or after the call.
++		// LocalReply makes Envoy stop; Continue would make it process the stream further.
 +		return uint64(api.LocalReply)
  	}
  

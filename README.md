@@ -138,8 +138,11 @@ plugin then dereferenced a nil request and stopped the Envoy process
 [`patches/0002-destroyed-stream.patch`](patches/0002-destroyed-stream.patch)
 adds the nil checks from
 [envoyproxy/envoy#44429](https://github.com/envoyproxy/envoy/pull/44429) with
-two differences, because that change also relies on C++ checks that only Envoy
-1.38 and later have:
+two differences, because that change also relies on C++ checks. Envoy before
+1.38 does not have these checks. Envoy 1.40.2 has them in
+`continueStatusInternal`, but not in `doData` after a 413 reply, and not in
+`doTrailer` after it gives the buffered body to the next filter. Thus the
+patch stays:
 
 - The data callback returns `LocalReply`, not `Continue`, so Envoy stops.
 - The trailer callback does not create a second request for the stream. That
