@@ -1,16 +1,18 @@
 diff --git a/http/shim.go b/http/shim.go
-index 8975e2a..35a9a5d 100644
+index 8975e2a..df5ef76 100644
 --- a/http/shim.go
 +++ b/http/shim.go
-@@ -36,6 +36,7 @@ import (
+@@ -35,7 +35,9 @@ import "C"
+ import (
  	"errors"
  	"fmt"
++	"reflect"
  	"runtime"
 +	"runtime/debug"
  	"sync"
  
  	"github.com/apoxy-dev/envoy-go-sdk/api"
-@@ -142,14 +143,25 @@ func createRequest(r *C.httpRequest) *httpRequest {
+@@ -142,14 +144,29 @@ func createRequest(r *C.httpRequest) *httpRequest {
  		panic(fmt.Sprintf("createRequest failed, err: %s", err.Error()))
  	}
  
@@ -23,8 +25,8 @@ index 8975e2a..35a9a5d 100644
  	return req
  }
  
-+// createFilter calls the factory of the plugin. A panic here must not stop the Envoy process: the
-+// next header or data callback answers it with a 500 reply.
++// createFilter calls the factory of the plugin. A panic here, or a nil filter, must not stop the
++// Envoy process: the next header or data callback answers it with a 500 reply.
 +func (r *httpRequest) createFilter(configId uint64) {
 +	defer func() {
 +		if e := recover(); e != nil {
@@ -34,13 +36,17 @@ index 8975e2a..35a9a5d 100644
 +		}
 +	}()
 +	filterFactory, config := getHttpFilterFactoryAndConfig(r.pluginName(), configId)
-+	r.httpFilter = filterFactory(config, r)
++	f := filterFactory(config, r)
++	if v := reflect.ValueOf(f); !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
++		panic("filter factory returned nil")
++	}
++	r.httpFilter = f
 +}
 +
  func getRequest(r *C.httpRequest) *httpRequest {
  	return Requests.GetReq(r)
  }
-@@ -387,19 +399,22 @@ func envoyGoFilterOnHttpDestroy(r *C.httpRequest, reason uint64) {
+@@ -387,19 +404,22 @@ func envoyGoFilterOnHttpDestroy(r *C.httpRequest, reason uint64) {
  	// do nothing even when req.panic is true, since filter is already destroying.
  	defer req.recoverPanic()
  

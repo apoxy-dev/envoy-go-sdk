@@ -27,10 +27,12 @@ func TestPluginPanicEndsOnlyTheStream(t *testing.T) {
 			panic("factory")
 		}, false, api.LocalReply, 1},
 		{"config is deleted", PassThroughFactory, true, api.LocalReply, 1},
-		// DecodeHeaders of the nil filter panics, and this gives the status 0.
 		{"factory returns nil", func(interface{}, api.FilterCallbackHandler) api.StreamFilter {
 			return nil
-		}, false, api.Running, 1},
+		}, false, api.LocalReply, 1},
+		{"factory returns a nil pointer", func(interface{}, api.FilterCallbackHandler) api.StreamFilter {
+			return (*destroyPanicFilter)(nil)
+		}, false, api.LocalReply, 1},
 		{"OnDestroy panics", func(interface{}, api.FilterCallbackHandler) api.StreamFilter {
 			return &destroyPanicFilter{}
 		}, false, api.Continue, 0},
@@ -56,6 +58,11 @@ func TestPluginPanicEndsOnlyTheStream(t *testing.T) {
 
 			if got := api.StatusType(envoyGoFilterOnHttpHeader(s, 0, 0, 0)); got != tc.want {
 				t.Errorf("headers returned %d, want %d", got, tc.want)
+			}
+			enc := newOf((&processState{}).processState)
+			enc.req, enc.is_encoding, enc.state = req, 1, convertTo(enc.state, ProcessingHeader)
+			if got := api.StatusType(envoyGoFilterOnHttpHeader(enc, 0, 0, 0)); got != api.Continue {
+				t.Errorf("headers of the reply returned %d, want %d", got, api.Continue)
 			}
 			// A finalizer that runs later would read cAPI while another test replaces it.
 			runtime.SetFinalizer(getRequest(req), nil)

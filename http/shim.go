@@ -35,6 +35,7 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"sync"
@@ -148,8 +149,8 @@ func createRequest(r *C.httpRequest) *httpRequest {
 	return req
 }
 
-// createFilter calls the factory of the plugin. A panic here must not stop the Envoy process: the
-// next header or data callback answers it with a 500 reply.
+// createFilter calls the factory of the plugin. A panic here, or a nil filter, must not stop the
+// Envoy process: the next header or data callback answers it with a 500 reply.
 func (r *httpRequest) createFilter(configId uint64) {
 	defer func() {
 		if e := recover(); e != nil {
@@ -159,7 +160,11 @@ func (r *httpRequest) createFilter(configId uint64) {
 		}
 	}()
 	filterFactory, config := getHttpFilterFactoryAndConfig(r.pluginName(), configId)
-	r.httpFilter = filterFactory(config, r)
+	f := filterFactory(config, r)
+	if v := reflect.ValueOf(f); !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
+		panic("filter factory returned nil")
+	}
+	r.httpFilter = f
 }
 
 func getRequest(r *C.httpRequest) *httpRequest {
