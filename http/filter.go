@@ -33,6 +33,7 @@ package http
 import "C"
 import (
 	"fmt"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -234,7 +235,9 @@ func (r *httpRequest) resumeWaitCallback() {
 }
 
 func (r *httpRequest) pluginName() string {
-	return C.GoStringN(r.req.plugin_name.data, C.int(r.req.plugin_name.len))
+	name := C.GoStringN(r.req.plugin_name.data, C.int(r.req.plugin_name.len))
+	runtime.KeepAlive(r)
+	return name
 }
 
 // recover goroutine to stop Envoy process crashing when panic happens
@@ -385,7 +388,9 @@ func (s *streamInfo) VirtualClusterName() (string, bool) {
 }
 
 func (s *streamInfo) WorkerID() uint32 {
-	return uint32(s.request.req.worker_id)
+	id := uint32(s.request.req.worker_id)
+	runtime.KeepAlive(s)
+	return id
 }
 
 func (s *streamInfo) DrainConnectionUponCompletion() {

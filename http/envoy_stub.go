@@ -41,122 +41,132 @@ import (
 // stubErrorLogs counts the messages at level error or higher.
 var stubErrorLogs atomic.Int64
 
+// stubHook, if it is set, runs in each stub that returns a status, and gives the status.
+var stubHook func() int
+
+func stubStatus() C.CAPIStatus {
+	if stubHook == nil {
+		return C.CAPIOK
+	}
+	return C.CAPIStatus(stubHook())
+}
+
 /* Decode/encode phase: pointer to processState. */
 
 //export envoyGoFilterHttpContinue
 func envoyGoFilterHttpContinue(s unsafe.Pointer, status C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSendLocalReply
 func envoyGoFilterHttpSendLocalReply(s unsafe.Pointer, responseCode C.int, bodyTextData unsafe.Pointer,
 	bodyTextLen C.int, headers unsafe.Pointer, headersNum C.int, grpcStatus C.longlong,
 	detailsData unsafe.Pointer, detailsLen C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSendPanicReply
 func envoyGoFilterHttpSendPanicReply(s unsafe.Pointer, detailsData unsafe.Pointer, detailsLen C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpAddData
 func envoyGoFilterHttpAddData(s unsafe.Pointer, data unsafe.Pointer, dataLen C.int, isStreaming C.bool) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpInjectData
 func envoyGoFilterHttpInjectData(s unsafe.Pointer, data unsafe.Pointer, dataLen C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetHeader
 func envoyGoFilterHttpGetHeader(s unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	valueData *C.uint64_t, valueLen *C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpCopyHeaders
 func envoyGoFilterHttpCopyHeaders(s unsafe.Pointer, strs unsafe.Pointer, buf unsafe.Pointer) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSetHeaderHelper
 func envoyGoFilterHttpSetHeaderHelper(s unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	valueData unsafe.Pointer, valueLen C.int, action C.headerAction) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpRemoveHeader
 func envoyGoFilterHttpRemoveHeader(s unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetBuffer
 func envoyGoFilterHttpGetBuffer(s unsafe.Pointer, buffer C.uint64_t, value unsafe.Pointer) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpDrainBuffer
 func envoyGoFilterHttpDrainBuffer(s unsafe.Pointer, buffer C.uint64_t, length C.uint64_t) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSetBufferHelper
 func envoyGoFilterHttpSetBufferHelper(s unsafe.Pointer, buffer C.uint64_t, data unsafe.Pointer,
 	length C.int, action C.bufferAction) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpCopyTrailers
 func envoyGoFilterHttpCopyTrailers(s unsafe.Pointer, strs unsafe.Pointer, buf unsafe.Pointer) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSetTrailer
 func envoyGoFilterHttpSetTrailer(s unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	value unsafe.Pointer, valueLen C.int, action C.headerAction) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpRemoveTrailer
 func envoyGoFilterHttpRemoveTrailer(s unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSetUpstreamOverrideHost
 func envoyGoFilterHttpSetUpstreamOverrideHost(s unsafe.Pointer, hostData unsafe.Pointer,
 	hostLen C.int, strict C.bool) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 /* Request scoped, phase independent: pointer to httpRequest. */
 
 //export envoyGoFilterHttpClearRouteCache
 func envoyGoFilterHttpClearRouteCache(r unsafe.Pointer, refresh C.bool) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetStringValue
 func envoyGoFilterHttpGetStringValue(r unsafe.Pointer, id C.int, valueData *C.uint64_t, valueLen *C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetIntegerValue
 func envoyGoFilterHttpGetIntegerValue(r unsafe.Pointer, id C.int, value *C.uint64_t) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetDynamicMetadata
 func envoyGoFilterHttpGetDynamicMetadata(r unsafe.Pointer, nameData unsafe.Pointer, nameLen C.int,
 	valueData *C.uint64_t, valueLen *C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSetDynamicMetadata
 func envoyGoFilterHttpSetDynamicMetadata(r unsafe.Pointer, nameData unsafe.Pointer, nameLen C.int,
 	keyData unsafe.Pointer, keyLen C.int, bufData unsafe.Pointer, bufLen C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpFinalize
@@ -167,30 +177,30 @@ func envoyGoFilterHttpFinalize(r unsafe.Pointer, reason C.int) {
 func envoyGoFilterHttpSetStringFilterState(r unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	valueData unsafe.Pointer, valueLen C.int, stateType C.int, lifeSpan C.int,
 	streamSharing C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetStringFilterState
 func envoyGoFilterHttpGetStringFilterState(r unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	valueData *C.uint64_t, valueLen *C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetStringProperty
 func envoyGoFilterHttpGetStringProperty(r unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	valueData *C.uint64_t, valueLen *C.int, rc *C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetStringSecret
 func envoyGoFilterHttpGetStringSecret(r unsafe.Pointer, keyData unsafe.Pointer, keyLen C.int,
 	valueData *C.uint64_t, valueLen *C.int) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpSetDrainConnectionUponCompletion
 func envoyGoFilterHttpSetDrainConnectionUponCompletion(r unsafe.Pointer) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 /* Request independent. */
@@ -216,20 +226,20 @@ func envoyGoConfigHttpFinalize(c unsafe.Pointer) {
 //export envoyGoFilterHttpDefineMetric
 func envoyGoFilterHttpDefineMetric(c unsafe.Pointer, metricType C.uint32_t, nameData unsafe.Pointer,
 	nameLen C.int, metricID *C.uint32_t) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpIncrementMetric
 func envoyGoFilterHttpIncrementMetric(c unsafe.Pointer, metricID C.uint32_t, offset C.int64_t) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpGetMetric
 func envoyGoFilterHttpGetMetric(c unsafe.Pointer, metricID C.uint32_t, value *C.uint64_t) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }
 
 //export envoyGoFilterHttpRecordMetric
 func envoyGoFilterHttpRecordMetric(c unsafe.Pointer, metricID C.uint32_t, value C.uint64_t) C.CAPIStatus {
-	return 0
+	return stubStatus()
 }

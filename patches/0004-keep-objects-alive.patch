@@ -1,0 +1,234 @@
+diff --git a/http/capi_impl.go b/http/capi_impl.go
+index 1015d0b..e862a3c 100644
+--- a/http/capi_impl.go
++++ b/http/capi_impl.go
+@@ -90,6 +90,9 @@ const (
+ 	maxStackAllocedSliceLen   = maxStackAllocedHeaderSize * 2
+ )
+ 
++// Each C pointer belongs to a Go object, and the finalizer of that object frees it. A method whose
++// last use of the object is to load the pointer thus needs runtime.KeepAlive after the C call.
++// A deferred unlock of the mutex in the object does the same.
+ type httpCApiImpl struct{}
+ 
+ // When the status means unexpected stage when invoke C API,
+@@ -157,6 +160,7 @@ func goHeadersToCHeaders(headers map[string][]string) ([]string, func()) {
+ func (c *httpCApiImpl) HttpContinue(s unsafe.Pointer, status uint64) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpContinue(unsafe.Pointer(state.processState), C.int(status))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -170,18 +174,21 @@ func (c *httpCApiImpl) HttpSendLocalReply(s unsafe.Pointer, responseCode int, bo
+ 		unsafe.Pointer(unsafe.StringData(bodyText)), C.int(len(bodyText)),
+ 		unsafe.Pointer(unsafe.SliceData(strs)), C.int(len(strs)),
+ 		C.longlong(grpcStatus), unsafe.Pointer(unsafe.StringData(details)), C.int(len(details)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+ func (c *httpCApiImpl) HttpSendPanicReply(s unsafe.Pointer, details string) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpSendPanicReply(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(details)), C.int(len(details)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+ func (c *httpCApiImpl) HttpAddData(s unsafe.Pointer, data []byte, isStreaming bool) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpAddData(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.SliceData(data)), C.int(len(data)), C.bool(isStreaming))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -189,6 +196,7 @@ func (c *httpCApiImpl) HttpInjectData(s unsafe.Pointer, data []byte) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpInjectData(unsafe.Pointer(state.processState),
+ 		unsafe.Pointer(unsafe.SliceData(data)), C.int(len(data)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -197,6 +205,7 @@ func (c *httpCApiImpl) HttpGetHeader(s unsafe.Pointer, key string) string {
+ 	var valueData C.uint64_t
+ 	var valueLen C.int
+ 	res := C.envoyGoFilterHttpGetHeader(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)), &valueData, &valueLen)
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ 	return unsafe.String((*byte)(unsafe.Pointer(uintptr(valueData))), int(valueLen))
+ }
+@@ -218,6 +227,7 @@ func (c *httpCApiImpl) HttpCopyHeaders(s unsafe.Pointer, num uint64, bytes uint6
+ 	// but strings may be alive beyond the request life.
+ 	buf := make([]byte, bytes)
+ 	res := C.envoyGoFilterHttpCopyHeaders(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.SliceData(strs)), unsafe.Pointer(unsafe.SliceData(buf)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ 
+ 	m := make(map[string][]string, num)
+@@ -245,12 +255,14 @@ func (c *httpCApiImpl) HttpSetHeader(s unsafe.Pointer, key string, value string,
+ 	}
+ 	res := C.envoyGoFilterHttpSetHeaderHelper(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)),
+ 		unsafe.Pointer(unsafe.StringData(value)), C.int(len(value)), act)
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+ func (c *httpCApiImpl) HttpRemoveHeader(s unsafe.Pointer, key string) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpRemoveHeader(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -258,6 +270,7 @@ func (c *httpCApiImpl) HttpGetBuffer(s unsafe.Pointer, bufferPtr uint64, length
+ 	state := (*processState)(s)
+ 	buf := make([]byte, length)
+ 	res := C.envoyGoFilterHttpGetBuffer(unsafe.Pointer(state.processState), C.uint64_t(bufferPtr), unsafe.Pointer(unsafe.SliceData(buf)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ 	return unsafe.Slice(unsafe.SliceData(buf), length)
+ }
+@@ -265,6 +278,7 @@ func (c *httpCApiImpl) HttpGetBuffer(s unsafe.Pointer, bufferPtr uint64, length
+ func (c *httpCApiImpl) HttpDrainBuffer(s unsafe.Pointer, bufferPtr uint64, length uint64) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpDrainBuffer(unsafe.Pointer(state.processState), C.uint64_t(bufferPtr), C.uint64_t(length))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -289,6 +303,7 @@ func (c *httpCApiImpl) httpSetBufferHelper(state *processState, bufferPtr uint64
+ 		act = C.Prepend
+ 	}
+ 	res := C.envoyGoFilterHttpSetBufferHelper(unsafe.Pointer(state.processState), C.uint64_t(bufferPtr), data, length, act)
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -309,6 +324,7 @@ func (c *httpCApiImpl) HttpCopyTrailers(s unsafe.Pointer, num uint64, bytes uint
+ 	// but strings may be alive beyond the request life.
+ 	buf := make([]byte, bytes)
+ 	res := C.envoyGoFilterHttpCopyTrailers(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.SliceData(strs)), unsafe.Pointer(unsafe.SliceData(buf)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ 
+ 	m := make(map[string][]string, num)
+@@ -336,18 +352,21 @@ func (c *httpCApiImpl) HttpSetTrailer(s unsafe.Pointer, key string, value string
+ 	}
+ 	res := C.envoyGoFilterHttpSetTrailer(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)),
+ 		unsafe.Pointer(unsafe.StringData(value)), C.int(len(value)), act)
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+ func (c *httpCApiImpl) HttpRemoveTrailer(s unsafe.Pointer, key string) {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpRemoveTrailer(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ }
+ 
+ func (c *httpCApiImpl) HttpSetUpstreamOverrideHost(s unsafe.Pointer, host string, strict bool) error {
+ 	state := (*processState)(s)
+ 	res := C.envoyGoFilterHttpSetUpstreamOverrideHost(unsafe.Pointer(state.processState), unsafe.Pointer(unsafe.StringData(host)), C.int(len(host)), C.bool(strict))
++	runtime.KeepAlive(state)
+ 	handleCApiStatus(res)
+ 	if res != C.CAPIOK {
+ 		return capiStatusToErr(res)
+@@ -359,6 +378,7 @@ func (c *httpCApiImpl) HttpSetUpstreamOverrideHost(s unsafe.Pointer, host string
+ func (c *httpCApiImpl) ClearRouteCache(r unsafe.Pointer, refresh bool) {
+ 	req := (*httpRequest)(r)
+ 	res := C.envoyGoFilterHttpClearRouteCache(unsafe.Pointer(req.req), C.bool(refresh))
++	runtime.KeepAlive(req)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -385,6 +405,7 @@ func (c *httpCApiImpl) HttpGetIntegerValue(r unsafe.Pointer, id int) (uint64, bo
+ 	req := (*httpRequest)(r)
+ 	var value C.uint64_t
+ 	res := C.envoyGoFilterHttpGetIntegerValue(unsafe.Pointer(req.req), C.int(id), &value)
++	runtime.KeepAlive(req)
+ 	if res == C.CAPIValueNotFound {
+ 		return 0, false
+ 	}
+@@ -429,6 +450,7 @@ func (c *httpCApiImpl) HttpSetDynamicMetadata(r unsafe.Pointer, filterName strin
+ 		unsafe.Pointer(unsafe.StringData(filterName)), C.int(len(filterName)),
+ 		unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)),
+ 		unsafe.Pointer(unsafe.SliceData(buf)), C.int(len(buf)))
++	runtime.KeepAlive(req)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -443,6 +465,7 @@ func (c *httpCApiImpl) HttpSetStringFilterState(r unsafe.Pointer, key string, va
+ 		unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)),
+ 		unsafe.Pointer(unsafe.StringData(value)), C.int(len(value)),
+ 		C.int(stateType), C.int(lifeSpan), C.int(streamSharing))
++	runtime.KeepAlive(req)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -515,6 +538,7 @@ func (c *httpCApiImpl) HttpGetStringSecret(r unsafe.Pointer, key string) (string
+ func (c *httpCApiImpl) HttpSetDrainConnectionUponCompletion(r unsafe.Pointer) {
+ 	req := (*httpRequest)(r)
+ 	res := C.envoyGoFilterHttpSetDrainConnectionUponCompletion(unsafe.Pointer(req.req))
++	runtime.KeepAlive(req)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -547,6 +571,7 @@ func (c *httpCApiImpl) HttpDefineMetric(cfg unsafe.Pointer, metricType api.Metri
+ func (c *httpCApiImpl) HttpIncrementMetric(cc unsafe.Pointer, metricId uint32, offset int64) {
+ 	cfg := (*httpConfig)(cc)
+ 	res := C.envoyGoFilterHttpIncrementMetric(unsafe.Pointer(cfg.config), C.uint32_t(metricId), C.int64_t(offset))
++	runtime.KeepAlive(cfg)
+ 	handleCApiStatus(res)
+ }
+ 
+@@ -554,6 +579,7 @@ func (c *httpCApiImpl) HttpGetMetric(cc unsafe.Pointer, metricId uint32) uint64
+ 	cfg := (*httpConfig)(cc)
+ 	var value C.uint64_t
+ 	res := C.envoyGoFilterHttpGetMetric(unsafe.Pointer(cfg.config), C.uint32_t(metricId), &value)
++	runtime.KeepAlive(cfg)
+ 	handleCApiStatus(res)
+ 	return uint64(value)
+ }
+@@ -561,5 +587,6 @@ func (c *httpCApiImpl) HttpGetMetric(cc unsafe.Pointer, metricId uint32) uint64
+ func (c *httpCApiImpl) HttpRecordMetric(cc unsafe.Pointer, metricId uint32, value uint64) {
+ 	cfg := (*httpConfig)(cc)
+ 	res := C.envoyGoFilterHttpRecordMetric(unsafe.Pointer(cfg.config), C.uint32_t(metricId), C.uint64_t(value))
++	runtime.KeepAlive(cfg)
+ 	handleCApiStatus(res)
+ }
+diff --git a/http/filter.go b/http/filter.go
+index cf52f9f..ca02b95 100644
+--- a/http/filter.go
++++ b/http/filter.go
+@@ -33,6 +33,7 @@ package http
+ import "C"
+ import (
+ 	"fmt"
++	"runtime"
+ 	"runtime/debug"
+ 	"strings"
+ 	"sync"
+@@ -234,7 +235,9 @@ func (r *httpRequest) resumeWaitCallback() {
+ }
+ 
+ func (r *httpRequest) pluginName() string {
+-	return C.GoStringN(r.req.plugin_name.data, C.int(r.req.plugin_name.len))
++	name := C.GoStringN(r.req.plugin_name.data, C.int(r.req.plugin_name.len))
++	runtime.KeepAlive(r)
++	return name
+ }
+ 
+ // recover goroutine to stop Envoy process crashing when panic happens
+@@ -385,7 +388,9 @@ func (s *streamInfo) VirtualClusterName() (string, bool) {
+ }
+ 
+ func (s *streamInfo) WorkerID() uint32 {
+-	return uint32(s.request.req.worker_id)
++	id := uint32(s.request.req.worker_id)
++	runtime.KeepAlive(s)
++	return id
+ }
+ 
+ func (s *streamInfo) DrainConnectionUponCompletion() {
