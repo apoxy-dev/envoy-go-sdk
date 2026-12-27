@@ -3,6 +3,7 @@
 package http
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -128,13 +129,16 @@ func TestYieldingCallOfDestroyedStream(t *testing.T) {
 		keepsKey bool
 		want     result
 	}{
-		{"property", func(r *httpRequest, key string) result {
+		// The panic is the same as for a stream that ended before the call.
+		{"property", func(r *httpRequest, key string) (res result) {
+			defer func() {
+				if e := recover(); e != nil {
+					res = result{fmt.Sprint("panic: ", e), false}
+				}
+			}()
 			v, err := r.GetProperty(key)
-			if err == nil {
-				return result{v, true}
-			}
-			return result{err.Error(), false}
-		}, true, result{errFilterDestroyed, false}},
+			return result{v, err == nil}
+		}, true, result{"panic: " + errFilterDestroyed, false}},
 		{"secret", func(r *httpRequest, key string) result {
 			v, ok := r.GetGenericSecret(key)
 			return result{v, ok}

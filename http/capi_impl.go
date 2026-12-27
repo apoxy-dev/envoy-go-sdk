@@ -138,8 +138,6 @@ func capiStatusToErr(status C.CAPIStatus) error {
 		return api.ErrSerializationFailure
 	case C.CAPIInvalidIPAddress:
 		return api.ErrInvalidIPAddress
-	case C.CAPIFilterIsDestroy:
-		return errors.New(errFilterDestroyed)
 	}
 
 	return errors.New("unknown status")
@@ -514,7 +512,9 @@ func (c *httpCApiImpl) HttpGetStringProperty(r unsafe.Pointer, key string) (stri
 	pinner.Pin(&valueData)
 	pinner.Pin(&valueLen)
 	pinner.Pin(&rc)
-	pinner.Pin(unsafe.StringData(key))
+	if key != "" { // The pointer of an empty key can point to a different object.
+		pinner.Pin(unsafe.StringData(key))
+	}
 	req.markMayWaitingCallback()
 	res := C.envoyGoFilterHttpGetStringProperty(unsafe.Pointer(req.req),
 		unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)), &valueData, &valueLen, &rc)
@@ -523,8 +523,8 @@ func (c *httpCApiImpl) HttpGetStringProperty(r unsafe.Pointer, key string) (stri
 		res = C.CAPIStatus(rc)
 	} else {
 		req.markNoWaitingCallback()
-		handleCApiStatus(res)
 	}
+	handleCApiStatus(res)
 
 	if res == C.CAPIOK {
 		value := unsafe.String((*byte)(unsafe.Pointer(uintptr(valueData))), int(valueLen))

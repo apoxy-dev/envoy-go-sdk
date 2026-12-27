@@ -1,5 +1,5 @@
 diff --git a/http/capi_impl.go b/http/capi_impl.go
-index e862a3c..65275e9 100644
+index e862a3c..3a7ebbd 100644
 --- a/http/capi_impl.go
 +++ b/http/capi_impl.go
 @@ -93,6 +93,9 @@ const (
@@ -12,16 +12,7 @@ index e862a3c..65275e9 100644
  type httpCApiImpl struct{}
  
  // When the status means unexpected stage when invoke C API,
-@@ -135,6 +138,8 @@ func capiStatusToErr(status C.CAPIStatus) error {
- 		return api.ErrSerializationFailure
- 	case C.CAPIInvalidIPAddress:
- 		return api.ErrInvalidIPAddress
-+	case C.CAPIFilterIsDestroy:
-+		return errors.New(errFilterDestroyed)
- 	}
- 
- 	return errors.New("unknown status")
-@@ -421,6 +426,10 @@ func (c *httpCApiImpl) HttpGetDynamicMetadata(r unsafe.Pointer, filterName strin
+@@ -421,6 +424,10 @@ func (c *httpCApiImpl) HttpGetDynamicMetadata(r unsafe.Pointer, filterName strin
  
  	var valueData C.uint64_t
  	var valueLen C.int
@@ -32,7 +23,7 @@ index e862a3c..65275e9 100644
  	res := C.envoyGoFilterHttpGetDynamicMetadata(unsafe.Pointer(req.req),
  		unsafe.Pointer(unsafe.StringData(filterName)), C.int(len(filterName)), &valueData, &valueLen)
  	if res == C.CAPIYield {
-@@ -475,6 +484,10 @@ func (c *httpCApiImpl) HttpGetStringFilterState(r unsafe.Pointer, key string) st
+@@ -475,6 +482,10 @@ func (c *httpCApiImpl) HttpGetStringFilterState(r unsafe.Pointer, key string) st
  	var valueLen C.int
  	req.mutex.Lock()
  	defer req.mutex.Unlock()
@@ -43,7 +34,7 @@ index e862a3c..65275e9 100644
  	req.markMayWaitingCallback()
  	res := C.envoyGoFilterHttpGetStringFilterState(unsafe.Pointer(req.req),
  		unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)), &valueData, &valueLen)
-@@ -493,9 +506,15 @@ func (c *httpCApiImpl) HttpGetStringProperty(r unsafe.Pointer, key string) (stri
+@@ -493,9 +504,17 @@ func (c *httpCApiImpl) HttpGetStringProperty(r unsafe.Pointer, key string) (stri
  	req := (*httpRequest)(r)
  	var valueData C.uint64_t
  	var valueLen C.int
@@ -56,10 +47,22 @@ index e862a3c..65275e9 100644
 +	pinner.Pin(&valueData)
 +	pinner.Pin(&valueLen)
 +	pinner.Pin(&rc)
-+	pinner.Pin(unsafe.StringData(key))
++	if key != "" { // The pointer of an empty key can point to a different object.
++		pinner.Pin(unsafe.StringData(key))
++	}
  	req.markMayWaitingCallback()
  	res := C.envoyGoFilterHttpGetStringProperty(unsafe.Pointer(req.req),
  		unsafe.Pointer(unsafe.StringData(key)), C.int(len(key)), &valueData, &valueLen, &rc)
+@@ -504,8 +523,8 @@ func (c *httpCApiImpl) HttpGetStringProperty(r unsafe.Pointer, key string) (stri
+ 		res = C.CAPIStatus(rc)
+ 	} else {
+ 		req.markNoWaitingCallback()
+-		handleCApiStatus(res)
+ 	}
++	handleCApiStatus(res)
+ 
+ 	if res == C.CAPIOK {
+ 		value := unsafe.String((*byte)(unsafe.Pointer(uintptr(valueData))), int(valueLen))
 @@ -518,9 +537,13 @@ func (c *httpCApiImpl) HttpGetStringProperty(r unsafe.Pointer, key string) (stri
  func (c *httpCApiImpl) HttpGetStringSecret(r unsafe.Pointer, key string) (string, bool) {
  	req := (*httpRequest)(r)
