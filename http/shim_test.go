@@ -3,6 +3,7 @@
 package http
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/apoxy-dev/envoy-go-sdk/api"
@@ -87,6 +88,9 @@ func TestCallbacksOnDestroyedStream(t *testing.T) {
 			if got := api.StatusType(envoyGoFilterOnHttpHeader(s, 0, 0, 0)); got != api.Continue {
 				t.Fatalf("headers returned %d, want %d", got, api.Continue)
 			}
+			// A finalizer that runs later would read cAPI while another test replaces it.
+			goReq := getRequest(req)
+			t.Cleanup(func() { runtime.SetFinalizer(goReq, nil) })
 			if tc.isEncoding {
 				s = newOf(s)
 				s.req, s.is_encoding = req, 1

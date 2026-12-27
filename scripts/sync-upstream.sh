@@ -23,6 +23,7 @@ module="github.com/apoxy-dev/envoy-go-sdk"
 sdk_owned=(
   http/envoy_stub.go
   http/metric_test.go
+  http/panic_info_test.go
   http/shim_test.go
   http/stream_info_test.go
 )

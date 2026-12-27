@@ -62,15 +62,14 @@ var protocolsIdToName = map[uint64]string{
 }
 
 type panicInfo struct {
-	paniced bool
 	details string
 }
 
 type httpRequest struct {
 	req             *C.httpRequest
 	httpFilter      api.StreamFilter
-	pInfo           panicInfo
-	waitingLock     sync.Mutex // protect waitingCallback
+	pInfo           atomic.Pointer[panicInfo] // a goroutine writes it, the worker thread reads it
+	waitingLock     sync.Mutex                // protect waitingCallback
 	cond            sync.Cond
 	waitingCallback int32
 
@@ -157,10 +156,7 @@ func (s *processState) RecoverPanic() {
 		case errNotInGo:
 			// We can not send local reply now, since not in go now,
 			// will delay to the next time entering Go.
-			s.request.pInfo = panicInfo{
-				paniced: true,
-				details: fmt.Sprint(e),
-			}
+			s.request.pInfo.Store(&panicInfo{details: fmt.Sprint(e)})
 
 		default:
 			// The following safeReplyPanic should only may get errRequestFinished,
