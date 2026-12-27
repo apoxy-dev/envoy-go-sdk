@@ -44,6 +44,9 @@ var stubErrorLogs atomic.Int64
 // stubHook, if it is set, runs in each stub that returns a status, and gives the status.
 var stubHook func() int
 
+// stubYield is the status for "the worker thread gives the result later".
+const stubYield = int(C.CAPIYield)
+
 func stubStatus() C.CAPIStatus {
 	if stubHook == nil {
 		return C.CAPIOK

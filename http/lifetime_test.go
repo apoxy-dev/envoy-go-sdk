@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unsafe"
 
 	"github.com/apoxy-dev/envoy-go-sdk/api"
@@ -108,6 +109,64 @@ func TestObjectIsAliveDuringCCall(t *testing.T) {
 			collectGarbage()
 			if !freed.Load() {
 				t.Error("object not freed after the C call, so this test proves nothing")
+			}
+		})
+	}
+}
+
+// TestYieldingCallOfDestroyedStream lets a goroutine wait for the worker thread, and
+// destroys the stream before the worker thread gives the result.
+func TestYieldingCallOfDestroyedStream(t *testing.T) {
+	type result struct {
+		value string
+		ok    bool
+	}
+	cases := []struct {
+		name string
+		call func(r *httpRequest, key string) result
+		// Envoy copies the other keys before its C function returns.
+		keepsKey bool
+		want     result
+	}{
+		{"property", func(r *httpRequest, key string) result {
+			v, err := r.GetProperty(key)
+			if err == nil {
+				return result{v, true}
+			}
+			return result{err.Error(), false}
+		}, true, result{errFilterDestroyed, false}},
+		{"secret", func(r *httpRequest, key string) result {
+			v, ok := r.GetGenericSecret(key)
+			return result{v, ok}
+		}, false, result{"", false}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			called := make(chan struct{})
+			t.Cleanup(func() { stubHook = nil })
+			stubHook = func() int { close(called); return stubYield }
+
+			var freed, keyFreed atomic.Bool
+			r := newRequestWithFinalizer(&freed)
+			got := make(chan result)
+			go func() {
+				key := new([64]byte)
+				runtime.SetFinalizer(key, func(*[64]byte) { keyFreed.Store(true) })
+				got <- tc.call(r, unsafe.String(&key[0], len(key)))
+			}()
+			<-called
+			time.Sleep(10 * time.Millisecond) // The goroutine now waits. If not, the test only sees less.
+			collectGarbage()
+			if tc.keepsKey && keyFreed.Load() {
+				t.Error("key freed before the worker thread read it")
+			}
+			r.resumeWaitCallback()
+			if g := <-got; g != tc.want {
+				t.Errorf("result = %+v, want %+v", g, tc.want)
+			}
+			collectGarbage()
+			if !keyFreed.Load() {
+				t.Error("key not freed after the call, so this test proves nothing")
 			}
 		})
 	}
