@@ -179,9 +179,10 @@ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBy
 	state := getOrCreateState(s)
 
 	req := state.request
-	if p := req.pInfo.Load(); p != nil {
+	if p := req.pInfo.Swap(nil); p != nil {
 		// goroutine panic in the previous state that could not sendLocalReply, delay terminating the request here,
 		// to prevent error from spreading.
+		// Only one time: the encode callbacks of the 500 reply must not send a reply again.
 		state.sendPanicReply(p.details)
 		return uint64(api.LocalReply)
 	}
@@ -253,9 +254,10 @@ func envoyGoFilterOnHttpData(s *C.processState, endStream, buffer, length uint64
 	}
 
 	req := state.request
-	if p := req.pInfo.Load(); p != nil {
+	if p := req.pInfo.Swap(nil); p != nil {
 		// goroutine panic in the previous state that could not sendLocalReply, delay terminating the request here,
 		// to prevent error from spreading.
+		// Only one time: the encode callbacks of the 500 reply must not send a reply again.
 		state.sendPanicReply(p.details)
 		return uint64(api.LocalReply)
 	}

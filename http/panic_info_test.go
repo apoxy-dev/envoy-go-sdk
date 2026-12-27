@@ -52,6 +52,7 @@ func TestPanicOfGoroutineReachesWorker(t *testing.T) {
 			s.req, s.state = cReq, convertTo(s.state, tc.state)
 			req := &httpRequest{req: cReq, httpFilter: &countingFilter{}}
 			req.decodingState.request = req
+			req.encodingState.request = req
 			req.decodingState.processState.processState = s
 			if err := Requests.StoreReq(cReq, req); err != nil {
 				t.Fatal(err)
@@ -71,6 +72,13 @@ func TestPanicOfGoroutineReachesWorker(t *testing.T) {
 				}
 			}
 			<-done
+
+			// Envoy now encodes the 500 reply. It must go through without a second reply.
+			es := newOf(s)
+			es.req, es.state, es.is_encoding = cReq, convertTo(es.state, ProcessingHeader), 1
+			if got := api.StatusType(envoyGoFilterOnHttpHeader(es, 0, 0, 0)); got != api.Continue {
+				t.Errorf("headers of the 500 reply returned %d, want %d", got, api.Continue)
+			}
 			if len(c.replies) != 1 || c.replies[0] != errNotInGo {
 				t.Errorf("panic replies = %q, want one %q", c.replies, errNotInGo)
 			}
