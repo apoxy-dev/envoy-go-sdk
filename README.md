@@ -34,7 +34,7 @@ So module tags carry the Envoy tag they were cut from:
 ```
 v1.36.1-apoxy.1     # Envoy v1.36.1, first Apoxy revision
 v1.36.1-apoxy.2     # same ABI, SDK-side fix
-v1.38.2-apoxy.1     # Envoy v1.38.2 -- every plugin must be rebuilt
+v1.40.2-apoxy.1     # Envoy v1.40.2 -- every plugin must be rebuilt
 ```
 
 Pin the tag that matches the backplane's Envoy. Never mix.
@@ -42,7 +42,7 @@ Pin the tag that matches the backplane's Envoy. Never mix.
 ## Build tags: `envoystub`
 
 The Envoy callbacks the `http` package calls (`envoyGoFilterHttpContinue` and
-32 others) are supplied by the Envoy process at `dlopen()` time. A test binary
+33 others) are supplied by the Envoy process at `dlopen()` time. A test binary
 has no Envoy, so without help it links and then dies on a null PC.
 
 `http/envoy_stub.go` defines all of them as no-ops behind `//go:build
@@ -113,6 +113,21 @@ in `ConfigCallbacks`) even though `FilterConfig::defineMetric` and
 
 See [`example/`](example/) for a filter that compiles.
 
+## From Envoy 1.36 to 1.40
+
+`api/api.h` has one new function,
+`envoyGoFilterHttpSetDrainConnectionUponCompletion`. No struct, enum value or
+other prototype changed. Plugins compile without source changes, unless they
+have their own type (for example a test mock) for `StreamInfo` or `HttpCAPI`.
+
+- `StreamInfo` has two new methods: `DrainConnectionUponCompletion` and
+  `DownstreamSslConnection`. The second one uses value ids that Envoy 1.36 does
+  not know. Envoy stops its process when it gets an unknown id.
+- `SetUpstreamOverrideHost` from a goroutine now obeys `strict`. Envoy 1.36
+  always used `false` there.
+- `FilterState().SetString` ignores the state type. A second write to a
+  read-only key is no longer an error.
+
 ## Destroyed streams
 
 Envoy before 1.38 can call a plugin for a stream that it already destroyed, for
@@ -134,7 +149,7 @@ two differences, because that change also relies on C++ checks that only Envoy
 ## Syncing a new Envoy tag
 
 ```sh
-scripts/sync-upstream.sh v1.38.2
+scripts/sync-upstream.sh v1.40.2
 go mod tidy
 make test build-example check-example
 ```

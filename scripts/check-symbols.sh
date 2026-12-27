@@ -16,7 +16,7 @@ set -euo pipefail
 artifact="${1:?usage: check-symbols.sh <artifact> <undefined|defined>}"
 expect="${2:?usage: check-symbols.sh <artifact> <undefined|defined>}"
 
-# The http package calls 33 callbacks; require most of them so a linker that
+# The http package calls 34 callbacks; require most of them so a linker that
 # drops or renames a handful is still caught, without pinning an exact list
 # that a new Envoy tag would churn.
 min_symbols=30

@@ -180,6 +180,11 @@ func envoyGoFilterHttpGetStringSecret(r unsafe.Pointer, keyData unsafe.Pointer, 
 	return 0
 }
 
+//export envoyGoFilterHttpSetDrainConnectionUponCompletion
+func envoyGoFilterHttpSetDrainConnectionUponCompletion(r unsafe.Pointer) C.CAPIStatus {
+	return 0
+}
+
 /* Request independent. */
 
 //export envoyGoFilterLog

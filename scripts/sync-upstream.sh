@@ -24,6 +24,7 @@ sdk_owned=(
   http/envoy_stub.go
   http/metric_test.go
   http/shim_test.go
+  http/stream_info_test.go
 )
 
 # --- fetch -------------------------------------------------------------------
