@@ -125,11 +125,16 @@ func TestCallbacksOnDestroyedStream(t *testing.T) {
 				if getRequest(req) != nil {
 					t.Error("destroyed stream has a request again")
 				}
+				errorLogs := stubErrorLogs.Load()
 				envoyGoRequestSemaDec(req)
 				envoyGoFilterOnHttpStreamComplete(req)
 				envoyGoFilterOnHttpDestroy(req, uint64(api.Normal))
 				if filters[0].destroyed != 1 {
 					t.Errorf("filter destroyed %d times, want 1", filters[0].destroyed)
+				}
+				// These callbacks recover and log a panic, so a nil request shows only in the log.
+				if n := stubErrorLogs.Load() - errorLogs; n != 0 {
+					t.Errorf("%d errors logged for a destroyed stream, want 0", n)
 				}
 			}
 		})

@@ -31,7 +31,15 @@ package http
 */
 import "C"
 
-import "unsafe"
+import (
+	"sync/atomic"
+	"unsafe"
+
+	"github.com/apoxy-dev/envoy-go-sdk/api"
+)
+
+// stubErrorLogs counts the messages at level error or higher.
+var stubErrorLogs atomic.Int64
 
 /* Decode/encode phase: pointer to processState. */
 
@@ -189,6 +197,9 @@ func envoyGoFilterHttpSetDrainConnectionUponCompletion(r unsafe.Pointer) C.CAPIS
 
 //export envoyGoFilterLog
 func envoyGoFilterLog(level C.uint32_t, messageData unsafe.Pointer, messageLen C.int) {
+	if api.LogType(level) >= api.Error {
+		stubErrorLogs.Add(1)
+	}
 }
 
 //export envoyGoFilterLogLevel
