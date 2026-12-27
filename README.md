@@ -127,6 +127,12 @@ have their own type (for example a test mock) for `StreamInfo` or `HttpCAPI`.
   always used `false` there.
 - `FilterState().SetString` ignores the state type. A second write to a
   read-only key is no longer an error.
+- `SendLocalReply` and `Continue` only post their work to the worker thread,
+  also when a callback calls them. This is the same in Envoy 1.36 and in 1.40
+  with [envoyproxy/envoy#50040](https://github.com/envoyproxy/envoy/pull/50040).
+  Thus a callback must return `LocalReply` after `SendLocalReply`. If it returns
+  `Continue`, the request goes to the next filter before Envoy sends the reply.
+  Do not read the response state directly after the call: it is not set yet.
 
 ## Destroyed streams
 
