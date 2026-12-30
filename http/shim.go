@@ -35,7 +35,9 @@ import "C"
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"runtime"
+	"runtime/debug"
 	"sync"
 
 	"github.com/apoxy-dev/envoy-go-sdk/api"
@@ -142,12 +144,27 @@ func createRequest(r *C.httpRequest) *httpRequest {
 		panic(fmt.Sprintf("createRequest failed, err: %s", err.Error()))
 	}
 
-	configId := uint64(r.configId)
-	filterFactory, config := getHttpFilterFactoryAndConfig(req.pluginName(), configId)
-	f := filterFactory(config, req)
-	req.httpFilter = f
+	req.createFilter(uint64(r.configId))
 
 	return req
+}
+
+// createFilter calls the factory of the plugin. A panic here, or a nil filter, must not stop the
+// Envoy process: the next header or data callback answers it with a 500 reply.
+func (r *httpRequest) createFilter(configId uint64) {
+	defer func() {
+		if e := recover(); e != nil {
+			api.LogErrorf("http: panic creating filter: %v\n%s", e, debug.Stack())
+			r.httpFilter = &api.PassThroughStreamFilter{}
+			r.pInfo.Store(&panicInfo{details: fmt.Sprint(e)})
+		}
+	}()
+	filterFactory, config := getHttpFilterFactoryAndConfig(r.pluginName(), configId)
+	f := filterFactory(config, r)
+	if v := reflect.ValueOf(f); !v.IsValid() || v.Kind() == reflect.Pointer && v.IsNil() {
+		panic("filter factory returned nil")
+	}
+	r.httpFilter = f
 }
 
 func getRequest(r *C.httpRequest) *httpRequest {
@@ -157,6 +174,9 @@ func getRequest(r *C.httpRequest) *httpRequest {
 func getState(s *C.processState) *processState {
 	r := s.req
 	req := getRequest(r)
+	if req == nil {
+		return nil
+	}
 	if s.is_encoding == 0 {
 		return &req.decodingState.processState
 	}
@@ -166,14 +186,21 @@ func getState(s *C.processState) *processState {
 
 //export envoyGoFilterOnHttpHeader
 func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBytes uint64) uint64 {
+	if s.state == ProcessingTrailer && getRequest(s.req) == nil {
+		// Headers always come before trailers, so the stream is destroyed. A new httpRequest
+		// would stay in Requests, and a later stream at the same address would use its filter.
+		return uint64(api.LocalReply)
+	}
+
 	// early SendLocalReply or OnLogDownstreamStart may run before the header handling
 	state := getOrCreateState(s)
 
 	req := state.request
-	if req.pInfo.paniced {
+	if p := req.pInfo.Swap(nil); p != nil {
 		// goroutine panic in the previous state that could not sendLocalReply, delay terminating the request here,
 		// to prevent error from spreading.
-		state.sendPanicReply(req.pInfo.details)
+		// Only one time: the encode callbacks of the 500 reply must not send a reply again.
+		state.sendPanicReply(p.details)
 		return uint64(api.LocalReply)
 	}
 	defer state.RecoverPanic()
@@ -237,12 +264,18 @@ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBy
 //export envoyGoFilterOnHttpData
 func envoyGoFilterOnHttpData(s *C.processState, endStream, buffer, length uint64) uint64 {
 	state := getState(s)
+	if state == nil {
+		// The stream is destroyed. Not all Envoy code checks this before or after the call.
+		// LocalReply makes Envoy stop; Continue would make it process the stream further.
+		return uint64(api.LocalReply)
+	}
 
 	req := state.request
-	if req.pInfo.paniced {
+	if p := req.pInfo.Swap(nil); p != nil {
 		// goroutine panic in the previous state that could not sendLocalReply, delay terminating the request here,
 		// to prevent error from spreading.
-		state.sendPanicReply(req.pInfo.details)
+		// Only one time: the encode callbacks of the 500 reply must not send a reply again.
+		state.sendPanicReply(p.details)
 		return uint64(api.LocalReply)
 	}
 	defer state.RecoverPanic()
@@ -351,6 +384,10 @@ func envoyGoFilterOnHttpLog(r *C.httpRequest, logType uint64,
 //export envoyGoFilterOnHttpStreamComplete
 func envoyGoFilterOnHttpStreamComplete(r *C.httpRequest) {
 	req := getRequest(r)
+	if req == nil {
+		return
+	}
+
 	defer req.recoverPanic()
 
 	f := req.httpFilter
@@ -360,8 +397,22 @@ func envoyGoFilterOnHttpStreamComplete(r *C.httpRequest) {
 //export envoyGoFilterOnHttpDestroy
 func envoyGoFilterOnHttpDestroy(r *C.httpRequest, reason uint64) {
 	req := getRequest(r)
+	if req == nil {
+		return
+	}
+
 	// do nothing even when req.panic is true, since filter is already destroying.
 	defer req.recoverPanic()
+
+	// Do this also when OnDestroy panics, otherwise the request stays in memory forever.
+	defer func() {
+		// Break circular references between httpRequest and StreamFilter,
+		// since Finalizers don't work with circular references,
+		// otherwise, it will leads to memory leaking.
+		req.httpFilter = nil
+
+		Requests.DeleteReq(r)
+	}()
 
 	req.resumeWaitCallback()
 
@@ -369,18 +420,14 @@ func envoyGoFilterOnHttpDestroy(r *C.httpRequest, reason uint64) {
 
 	f := req.httpFilter
 	f.OnDestroy(v)
-
-	// Break circular references between httpRequest and StreamFilter,
-	// since Finalizers don't work with circular references,
-	// otherwise, it will leads to memory leaking.
-	req.httpFilter = nil
-
-	Requests.DeleteReq(r)
 }
 
 //export envoyGoRequestSemaDec
 func envoyGoRequestSemaDec(r *C.httpRequest) {
 	req := getRequest(r)
+	if req == nil {
+		return
+	}
 	defer req.recoverPanic()
 	req.resumeWaitCallback()
 }

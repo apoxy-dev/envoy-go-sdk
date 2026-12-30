@@ -33,7 +33,9 @@ package http
 import "C"
 import (
 	"fmt"
+	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -61,15 +63,14 @@ var protocolsIdToName = map[uint64]string{
 }
 
 type panicInfo struct {
-	paniced bool
 	details string
 }
 
 type httpRequest struct {
 	req             *C.httpRequest
 	httpFilter      api.StreamFilter
-	pInfo           panicInfo
-	waitingLock     sync.Mutex // protect waitingCallback
+	pInfo           atomic.Pointer[panicInfo] // a goroutine writes it, the worker thread reads it
+	waitingLock     sync.Mutex                // protect waitingCallback
 	cond            sync.Cond
 	waitingCallback int32
 
@@ -156,10 +157,7 @@ func (s *processState) RecoverPanic() {
 		case errNotInGo:
 			// We can not send local reply now, since not in go now,
 			// will delay to the next time entering Go.
-			s.request.pInfo = panicInfo{
-				paniced: true,
-				details: fmt.Sprint(e),
-			}
+			s.request.pInfo.Store(&panicInfo{details: fmt.Sprint(e)})
 
 		default:
 			// The following safeReplyPanic should only may get errRequestFinished,
@@ -237,7 +235,9 @@ func (r *httpRequest) resumeWaitCallback() {
 }
 
 func (r *httpRequest) pluginName() string {
-	return C.GoStringN(r.req.plugin_name.data, C.int(r.req.plugin_name.len))
+	name := C.GoStringN(r.req.plugin_name.data, C.int(r.req.plugin_name.len))
+	runtime.KeepAlive(r)
+	return name
 }
 
 // recover goroutine to stop Envoy process crashing when panic happens
@@ -388,11 +388,126 @@ func (s *streamInfo) VirtualClusterName() (string, bool) {
 }
 
 func (s *streamInfo) WorkerID() uint32 {
-	return uint32(s.request.req.worker_id)
+	id := uint32(s.request.req.worker_id)
+	runtime.KeepAlive(s)
+	return id
+}
+
+func (s *streamInfo) DrainConnectionUponCompletion() {
+	cAPI.HttpSetDrainConnectionUponCompletion(unsafe.Pointer(s.request))
+}
+
+func (s *streamInfo) DownstreamSslConnection() api.SslConnection {
+	exists, _ := cAPI.HttpGetIntegerValue(unsafe.Pointer(s.request), ValueSslConnectionExists)
+	if exists == 0 {
+		return nil
+	}
+	return &sslConnection{request: s.request}
 }
 
 type filterState struct {
 	request *httpRequest
+}
+
+type sslConnection struct {
+	request *httpRequest
+}
+
+func (s *sslConnection) getStringSliceValue(id int) []string {
+	val, ok := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), id)
+	if !ok || val == "" {
+		return nil
+	}
+	return strings.Split(val, "\x00")
+}
+
+func (s *sslConnection) PeerCertificatePresented() bool {
+	presented, ok := cAPI.HttpGetIntegerValue(unsafe.Pointer(s.request), ValueSslPeerCertificatePresented)
+	return ok && presented != 0
+}
+
+func (s *sslConnection) PeerCertificateValidated() bool {
+	validated, ok := cAPI.HttpGetIntegerValue(unsafe.Pointer(s.request), ValueSslPeerCertificateValidated)
+	return ok && validated != 0
+}
+
+func (s *sslConnection) Sha256PeerCertificateDigest() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslSha256PeerCertificateDigest)
+	return val
+}
+
+func (s *sslConnection) SerialNumberPeerCertificate() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslSerialNumberPeerCertificate)
+	return val
+}
+
+func (s *sslConnection) SubjectPeerCertificate() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslSubjectPeerCertificate)
+	return val
+}
+
+func (s *sslConnection) IssuerPeerCertificate() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslIssuerPeerCertificate)
+	return val
+}
+
+func (s *sslConnection) SubjectLocalCertificate() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslSubjectLocalCertificate)
+	return val
+}
+
+func (s *sslConnection) UriSanPeerCertificate() []string {
+	return s.getStringSliceValue(ValueSslUriSanPeerCertificate)
+}
+
+func (s *sslConnection) UriSanLocalCertificate() []string {
+	return s.getStringSliceValue(ValueSslUriSanLocalCertificate)
+}
+
+func (s *sslConnection) DnsSansPeerCertificate() []string {
+	return s.getStringSliceValue(ValueSslDnsSansPeerCertificate)
+}
+
+func (s *sslConnection) DnsSansLocalCertificate() []string {
+	return s.getStringSliceValue(ValueSslDnsSansLocalCertificate)
+}
+
+func (s *sslConnection) ValidFromPeerCertificate() (uint64, bool) {
+	return cAPI.HttpGetIntegerValue(unsafe.Pointer(s.request), ValueSslValidFromPeerCertificate)
+}
+
+func (s *sslConnection) ExpirationPeerCertificate() (uint64, bool) {
+	return cAPI.HttpGetIntegerValue(unsafe.Pointer(s.request), ValueSslExpirationPeerCertificate)
+}
+
+func (s *sslConnection) TlsVersion() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslTlsVersion)
+	return val
+}
+
+func (s *sslConnection) CiphersuiteString() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslCiphersuiteString)
+	return val
+}
+
+func (s *sslConnection) CiphersuiteId() (uint16, bool) {
+	// TLS cipher suite IDs are 16-bit values (RFC 5246), narrowing from uint64 is safe.
+	id, ok := cAPI.HttpGetIntegerValue(unsafe.Pointer(s.request), ValueSslCiphersuiteId)
+	return uint16(id), ok
+}
+
+func (s *sslConnection) SessionId() (string, bool) {
+	return cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslSessionId)
+}
+
+func (s *sslConnection) UrlEncodedPemEncodedPeerCertificate() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslUrlEncodedPemEncodedPeerCertificate)
+	return val
+}
+
+func (s *sslConnection) UrlEncodedPemEncodedPeerCertificateChain() string {
+	val, _ := cAPI.HttpGetStringValue(unsafe.Pointer(s.request), ValueSslUrlEncodedPemEncodedPeerCertificateChain)
+	return val
 }
 
 func (s *streamInfo) FilterState() api.FilterState {

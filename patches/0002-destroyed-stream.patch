@@ -1,0 +1,29 @@
+diff --git a/http/shim.go b/http/shim.go
+index a69dd04..f43bd42 100644
+--- a/http/shim.go
++++ b/http/shim.go
+@@ -169,6 +169,12 @@ func getState(s *C.processState) *processState {
+ 
+ //export envoyGoFilterOnHttpHeader
+ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBytes uint64) uint64 {
++	if s.state == ProcessingTrailer && getRequest(s.req) == nil {
++		// Headers always come before trailers, so the stream is destroyed. A new httpRequest
++		// would stay in Requests, and a later stream at the same address would use its filter.
++		return uint64(api.LocalReply)
++	}
++
+ 	// early SendLocalReply or OnLogDownstreamStart may run before the header handling
+ 	state := getOrCreateState(s)
+ 
+@@ -241,8 +247,9 @@ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBy
+ func envoyGoFilterOnHttpData(s *C.processState, endStream, buffer, length uint64) uint64 {
+ 	state := getState(s)
+ 	if state == nil {
+-		// safe to do as the C++ side hasDestroyed() check prevents acting on the returned value
+-		return uint64(api.Continue)
++		// The stream is destroyed. Not all Envoy code checks this before or after the call.
++		// LocalReply makes Envoy stop; Continue would make it process the stream further.
++		return uint64(api.LocalReply)
+ 	}
+ 
+ 	req := state.request

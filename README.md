@@ -34,7 +34,7 @@ So module tags carry the Envoy tag they were cut from:
 ```
 v1.36.1-apoxy.1     # Envoy v1.36.1, first Apoxy revision
 v1.36.1-apoxy.2     # same ABI, SDK-side fix
-v1.38.2-apoxy.1     # Envoy v1.38.2 -- every plugin must be rebuilt
+v1.40.2-apoxy.1     # Envoy v1.40.2 -- every plugin must be rebuilt
 ```
 
 Pin the tag that matches the backplane's Envoy. Never mix.
@@ -42,7 +42,7 @@ Pin the tag that matches the backplane's Envoy. Never mix.
 ## Build tags: `envoystub`
 
 The Envoy callbacks the `http` package calls (`envoyGoFilterHttpContinue` and
-32 others) are supplied by the Envoy process at `dlopen()` time. A test binary
+33 others) are supplied by the Envoy process at `dlopen()` time. A test binary
 has no Envoy, so without help it links and then dies on a null PC.
 
 `http/envoy_stub.go` defines all of them as no-ops behind `//go:build
@@ -113,10 +113,52 @@ in `ConfigCallbacks`) even though `FilterConfig::defineMetric` and
 
 See [`example/`](example/) for a filter that compiles.
 
+## From Envoy 1.36 to 1.40
+
+`api/api.h` has one new function,
+`envoyGoFilterHttpSetDrainConnectionUponCompletion`. No struct, enum value or
+other prototype changed. Plugins compile without source changes, unless they
+have their own type (for example a test mock) for `StreamInfo` or `HttpCAPI`.
+
+- `StreamInfo` has two new methods: `DrainConnectionUponCompletion` and
+  `DownstreamSslConnection`. The second one uses value ids that Envoy 1.36 does
+  not know. Envoy stops its process when it gets an unknown id.
+- `SetUpstreamOverrideHost` from a goroutine now obeys `strict`. Envoy 1.36
+  always used `false` there.
+- `FilterState().SetString` ignores the state type. A second write to a
+  read-only key is no longer an error.
+- `SendLocalReply` and `Continue` only post their work to the worker thread,
+  also when a callback calls them. This is the same in Envoy 1.36 and in 1.40
+  with [envoyproxy/envoy#50040](https://github.com/envoyproxy/envoy/pull/50040).
+  Thus a callback must return `LocalReply` after `SendLocalReply`. If it returns
+  `Continue`, the request goes to the next filter before Envoy sends the reply.
+  Do not read the response state directly after the call: it is not set yet.
+
+## Destroyed streams
+
+Envoy before 1.38 can call a plugin for a stream that it already destroyed, for
+example when a POST body is buffered and the next filter answers at once. The
+plugin then dereferenced a nil request and stopped the Envoy process
+([envoyproxy/envoy#44320](https://github.com/envoyproxy/envoy/issues/44320)).
+
+[`patches/0002-destroyed-stream.patch`](patches/0002-destroyed-stream.patch)
+adds the nil checks from
+[envoyproxy/envoy#44429](https://github.com/envoyproxy/envoy/pull/44429) with
+two differences, because that change also relies on C++ checks. Envoy before
+1.38 does not have these checks. Envoy 1.40.2 has them in
+`continueStatusInternal`, but not in `doData` after a 413 reply, and not in
+`doTrailer` after it gives the buffered body to the next filter. Thus the
+patch stays:
+
+- The data callback returns `LocalReply`, not `Continue`, so Envoy stops.
+- The trailer callback does not create a second request for the stream. That
+  request would stay in the request map, and a later stream whose C request has
+  the same address would use its filter.
+
 ## Syncing a new Envoy tag
 
 ```sh
-scripts/sync-upstream.sh v1.38.2
+scripts/sync-upstream.sh v1.40.2
 go mod tidy
 make test build-example check-example
 ```

@@ -1,0 +1,66 @@
+diff --git a/http/filter.go b/http/filter.go
+index bc49081..cf52f9f 100644
+--- a/http/filter.go
++++ b/http/filter.go
+@@ -62,15 +62,14 @@ var protocolsIdToName = map[uint64]string{
+ }
+ 
+ type panicInfo struct {
+-	paniced bool
+ 	details string
+ }
+ 
+ type httpRequest struct {
+ 	req             *C.httpRequest
+ 	httpFilter      api.StreamFilter
+-	pInfo           panicInfo
+-	waitingLock     sync.Mutex // protect waitingCallback
++	pInfo           atomic.Pointer[panicInfo] // a goroutine writes it, the worker thread reads it
++	waitingLock     sync.Mutex                // protect waitingCallback
+ 	cond            sync.Cond
+ 	waitingCallback int32
+ 
+@@ -157,10 +156,7 @@ func (s *processState) RecoverPanic() {
+ 		case errNotInGo:
+ 			// We can not send local reply now, since not in go now,
+ 			// will delay to the next time entering Go.
+-			s.request.pInfo = panicInfo{
+-				paniced: true,
+-				details: fmt.Sprint(e),
+-			}
++			s.request.pInfo.Store(&panicInfo{details: fmt.Sprint(e)})
+ 
+ 		default:
+ 			// The following safeReplyPanic should only may get errRequestFinished,
+diff --git a/http/shim.go b/http/shim.go
+index f43bd42..8975e2a 100644
+--- a/http/shim.go
++++ b/http/shim.go
+@@ -179,10 +179,11 @@ func envoyGoFilterOnHttpHeader(s *C.processState, endStream, headerNum, headerBy
+ 	state := getOrCreateState(s)
+ 
+ 	req := state.request
+-	if req.pInfo.paniced {
++	if p := req.pInfo.Swap(nil); p != nil {
+ 		// goroutine panic in the previous state that could not sendLocalReply, delay terminating the request here,
+ 		// to prevent error from spreading.
+-		state.sendPanicReply(req.pInfo.details)
++		// Only one time: the encode callbacks of the 500 reply must not send a reply again.
++		state.sendPanicReply(p.details)
+ 		return uint64(api.LocalReply)
+ 	}
+ 	defer state.RecoverPanic()
+@@ -253,10 +254,11 @@ func envoyGoFilterOnHttpData(s *C.processState, endStream, buffer, length uint64
+ 	}
+ 
+ 	req := state.request
+-	if req.pInfo.paniced {
++	if p := req.pInfo.Swap(nil); p != nil {
+ 		// goroutine panic in the previous state that could not sendLocalReply, delay terminating the request here,
+ 		// to prevent error from spreading.
+-		state.sendPanicReply(req.pInfo.details)
++		// Only one time: the encode callbacks of the 500 reply must not send a reply again.
++		state.sendPanicReply(p.details)
+ 		return uint64(api.LocalReply)
+ 	}
+ 	defer state.RecoverPanic()
